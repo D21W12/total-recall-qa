@@ -1,4 +1,5 @@
 import os
+import vllm
 import torch
 import transformers
 from openai import OpenAI
@@ -96,3 +97,48 @@ class LLMGenerator_hf_local:
         output_text = self.tokenizer.decode(generated_tokens, skip_special_tokens=True)
         
         return output_text, output_
+
+
+class VLLMGenerator:
+
+    def __init__(self, download_dir: str):
+        self.model = vllm.LLM(
+            model="Qwen/Qwen2.5-7B-Instruct-AWQ",
+            download_dir=download_dir,
+            tensor_parallel_size=2,
+            gpu_memory_utilization=0.9,
+            quantization="awq",
+            dtype="float16"
+        )
+        self.tokenizer = self.model.get_tokenizer()
+
+    def generate(
+            self,
+            messages,
+            stopping_criteria=None,
+            max_new_tokens=1024,
+            do_sample=True,
+            temperature=0.7,
+    ):
+        input_prompt = self.tokenizer.apply_chat_template(
+            messages,
+            add_generation_prompt=True,
+            tokenize=False
+        )
+
+        params = vllm.SamplingParams(
+            max_tokens=max_new_tokens,
+            stop=stopping_criteria,
+            include_stop_str_in_output=True,
+            temperature=temperature if do_sample else 0.0,
+        )
+
+        outputs = self.model.generate([input_prompt], params, use_tqdm=False)
+
+        request_output = outputs[0]
+        completion = request_output.outputs[0]
+
+        output_text = completion.text
+        output_ids = list(request_output.prompt_token_ids) + list(completion.token_ids)
+
+        return output_text, output_ids
